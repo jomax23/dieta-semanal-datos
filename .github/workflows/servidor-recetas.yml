@@ -1,0 +1,63 @@
+name: Desplegar servidor de recetas
+
+# Sube worker/ a Cloudflare Workers (plan gratuito).
+# Necesita estos secretos del repositorio (Settings > Secrets and variables > Actions):
+#   CLOUDFLARE_API_TOKEN   token con la plantilla «Edit Cloudflare Workers»
+#   CLOUDFLARE_ACCOUNT_ID  id de tu cuenta de Cloudflare
+#   ANTHROPIC_API_KEY      clave de la API de Claude
+#   CODIGO_ACCESO          código que pondrás en la app (Ajustes)
+on:
+  push:
+    branches: [main]
+    paths: ['worker/**', '.github/workflows/servidor-recetas.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comprobar secretos
+        id: sec
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          K: ${{ secrets.ANTHROPIC_API_KEY }}
+          C: ${{ secrets.CODIGO_ACCESO }}
+        run: |
+          falta=""
+          [ -z "$T" ] && falta="$falta CLOUDFLARE_API_TOKEN"
+          [ -z "$A" ] && falta="$falta CLOUDFLARE_ACCOUNT_ID"
+          [ -z "$K" ] && falta="$falta ANTHROPIC_API_KEY"
+          [ -z "$C" ] && falta="$falta CODIGO_ACCESO"
+          if [ -n "$falta" ]; then
+            echo "::warning::Faltan secretos:$falta. No se despliega."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.sec.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.sec.outputs.ok == 'true'
+        with:
+          node-version: 22
+      - name: Instalar y comprobar tipos
+        if: steps.sec.outputs.ok == 'true'
+        working-directory: worker
+        run: npm ci && npx tsc
+      - name: Desplegar
+        if: steps.sec.outputs.ok == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          secrets: |
+            ANTHROPIC_API_KEY
+            CODIGO_ACCESO
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CODIGO_ACCESO: ${{ secrets.CODIGO_ACCESO }}
