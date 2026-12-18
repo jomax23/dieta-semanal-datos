@@ -1,0 +1,56 @@
+name: Actualizar precios
+
+# Cada noche descarga el catálogo de Mercadona (precios del almacén de tu código postal)
+# y de Consum (referencia para Charter), y completa la nutrición con Open Food Facts.
+# El resultado se guarda en la rama «datos», que la app lee sin pasar por Claude.
+on:
+  schedule:
+    - cron: '47 4 * * *' # 5:47 en invierno y 6:47 en verano (hora de Madrid)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: precios
+  cancel-in-progress: false
+
+jobs:
+  precios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      # datos de la última ejecución: la caché de nutrición y los códigos de barras ya consultados
+      - name: Datos anteriores
+        run: |
+          mkdir -p prev
+          if git ls-remote --exit-code --heads origin datos >/dev/null; then
+            git fetch --depth 1 origin datos
+            git --work-tree=prev checkout origin/datos -- .
+          fi
+          ls prev | head -20
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Descargar catálogo y precios
+        run: |
+          CP=$(python3 -c "import json; print(json.load(open('config.json'))['postalCode'])")
+          MAX=$(python3 -c "import json; print(json.load(open('config.json')).get('maxOff', 400))")
+          python3 scripts/catalogo.py "$CP" out --nutricion prev --max-off "$MAX"
+          [ -f prev/eans.json ] && cp prev/eans.json out/
+          ls -la out
+
+      # la rama «datos» tiene un único commit: no crece con el tiempo
+      - name: Publicar en la rama datos
+        run: |
+          cd out
+          git init -q -b datos
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Precios del $(date -u +%F)"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" datos
