@@ -1,7 +1,0 @@
-name = "dieta-recetas"
-main = "src/index.ts"
-compatibility_date = "2026-12-01"
-compatibility_flags = ["nodejs_compat"]
-
-[vars]
-ORIGENES = "https://jomax23.github.io"
